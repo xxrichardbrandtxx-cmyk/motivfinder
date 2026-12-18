@@ -1,0 +1,181 @@
+// Hauptlogik: Kamera, Erkennungs-Schleife, Motiv verfolgen, Tipps, Auslösen.
+import { startCamera, setZoom, visibleRegion } from "./camera.js";
+import { loadModel, detectObjects, saliency } from "./detect.js";
+import { requestMotion, startLevel } from "./level.js";
+import { coach, resetCoach } from "./coach.js";
+import { drawOverlay } from "./overlay.js";
+
+{
+  const $ = id => document.getElementById(id);
+  const video = $("video"), finder = $("finder"), canvas = $("overlay");
+  const ZOOMS = [1, 2, 4];
+
+  const st = {
+    cam: null, zoom: 1, tilt: null, showLevel: true,
+    cands: [], locked: null, lostAt: 0, disp: null, tip: null, lastHint: 0, shot: null,
+  };
+
+  const status = t => ($("status").textContent = t);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const area = b => b.w * b.h;
+  function iou(a, b) {
+    const x = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x));
+    const y = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    const i = x * y; return i / (area(a) + area(b) - i || 1);
+  }
+
+  // Video-Koordinaten -> Sucher-Koordinaten (abgeschnitten auf 0..1)
+  function toView(box, reg) {
+    let x0 = (box.x - reg.x) / reg.w, y0 = (box.y - reg.y) / reg.h;
+    let x1 = (box.x + box.w - reg.x) / reg.w, y1 = (box.y + box.h - reg.y) / reg.h;
+    x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(1, x1); y1 = Math.min(1, y1);
+    return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  }
+
+  // ---------- Motiv wählen und verfolgen ----------
+  function pickBest(cands) {
+    const objs = cands.filter(c => c.kind === "obj" && c.score > 0.55)
+      .sort((a, b) => b.score * (0.5 + Math.sqrt(area(b.box))) - a.score * (0.5 + Math.sqrt(area(a.box))));
+    return objs[0] || cands.find(c => c.kind === "sal") || null;
+  }
+
+  function track(cands) {
+    st.cands = cands;
+    const now = performance.now();
+    if (st.locked) {
+      let best = null, bi = 0.15;
+      for (const c of cands) { const v = iou(c.box, st.locked.box) + (c.label === st.locked.label ? 0.1 : 0); if (v > bi) { bi = v; best = c; } }
+      if (best) { st.locked = { ...best }; st.lostAt = 0; return; }
+      if (!st.lostAt) st.lostAt = now;
+      if (now - st.lostAt < 1500) return;
+    }
+    st.locked = pickBest(cands); st.lostAt = 0;
+    if (st.locked) resetCoach();
+  }
+
+  async function detectLoop() {
+    for (;;) {
+      if (video.readyState >= 2 && $("viewer").hidden) {
+        let objs = [];
+        try { objs = await detectObjects(video); } catch { /* Modell noch nicht bereit */ }
+        const sal = saliency(video);
+        track(sal ? [...objs, sal] : objs);
+      }
+      await sleep(120);
+    }
+  }
+
+  // ---------- Zeichnen + Tipps ----------
+  function frame() {
+    const reg = visibleRegion(video, finder, st.cam?.digital || 1);
+    let subject = null;
+    if (st.locked) {
+      const vb = toView(st.locked.box, reg);
+      if (vb) {
+        st.disp = st.disp && st.disp.label === st.locked.label
+          ? { label: st.locked.label, box: lerp(st.disp.box, vb, 0.3) }
+          : { label: st.locked.label, box: vb };
+        subject = st.disp;
+      }
+    } else st.disp = null;
+
+    const others = st.cands.filter(c => c !== st.locked && !(st.locked && iou(c.box, st.locked.box) > 0.5))
+      .map(c => ({ label: c.label, box: toView(c.box, reg) })).filter(c => c.box).slice(0, 3);
+
+    st.tip = coach(subject, st.showLevel ? st.tilt : null, st.zoom);
+    drawOverlay(canvas, { subject, others, tip: st.tip, tilt: st.tilt, showLevel: st.showLevel });
+    st.others = others;
+
+    const now = performance.now();
+    if (now - st.lastHint > 600 || st.tip.good) {
+      const h = $("hint");
+      if (h.textContent !== st.tip.msg) { h.textContent = st.tip.msg; st.lastHint = now; }
+      h.classList.toggle("good", st.tip.good);
+      $("shutter").classList.toggle("ready", st.tip.good);
+    }
+    requestAnimationFrame(frame);
+  }
+  const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, w: a.w + (b.w - a.w) * t, h: a.h + (b.h - a.h) * t });
+
+  // ---------- Zoom ----------
+  function drawZooms() {
+    $("zooms").innerHTML = "";
+    for (const z of ZOOMS) {
+      const b = document.createElement("button");
+      b.textContent = z + "x"; b.setAttribute("aria-pressed", String(z === st.zoom));
+      b.addEventListener("click", async () => { st.zoom = z; await setZoom(st.cam, video, z); drawZooms(); });
+      $("zooms").appendChild(b);
+    }
+  }
+
+  // ---------- Auslösen ----------
+  function capture() {
+    if (!video.videoWidth) return;
+    const reg = visibleRegion(video, finder, st.cam.digital);
+    const sx = reg.x * reg.vw, sy = reg.y * reg.vh, sw = reg.w * reg.vw, sh = reg.h * reg.vh;
+    const c = document.createElement("canvas");
+    c.width = Math.round(sw); c.height = Math.round(sh);
+    c.getContext("2d").drawImage(video, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    $("flash").classList.add("on"); setTimeout(() => $("flash").classList.remove("on"), 60);
+    c.toBlob(b => {
+      if (!b) return;
+      if (st.shot) URL.revokeObjectURL(st.shot.url);
+      st.shot = { blob: b, url: URL.createObjectURL(b) };
+      $("thumb").style.backgroundImage = `url(${st.shot.url})`;
+    }, "image/jpeg", 0.92);
+  }
+
+  async function shareShot() {
+    if (!st.shot) return;
+    const file = new File([st.shot.blob], `motivfinder-${Date.now()}.jpg`, { type: "image/jpeg" });
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); } catch { /* abgebrochen */ }
+    } else {
+      const a = document.createElement("a"); a.href = st.shot.url; a.download = file.name; a.click();
+    }
+  }
+
+  // ---------- Start ----------
+  async function start() {
+    $("startErr").textContent = "";
+    const motionOk = await requestMotion();
+    try {
+      st.cam = await startCamera(video);
+    } catch (e) {
+      $("startErr").textContent = location.protocol !== "https:" && location.hostname !== "localhost"
+        ? "Die Kamera geht nur über https://. Öffne die App über ihren https-Link."
+        : "Kein Kamerazugriff. Erlaube die Kamera in den Einstellungen (Safari → Kamera).";
+      return;
+    }
+    $("start").hidden = true;
+    if (motionOk) startLevel(a => (st.tilt = a)); else $("levelBtn").classList.add("off");
+    drawZooms();
+    requestAnimationFrame(frame);
+    detectLoop();
+    status("KI lädt …");
+    try { await loadModel(); status("KI bereit"); setTimeout(() => status(""), 2000); }
+    catch { status("Nur Farb-Erkennung"); }
+  }
+
+  $("startBtn").addEventListener("click", start);
+  $("shutter").addEventListener("click", capture);
+  $("scan").addEventListener("click", () => {
+    const s = $("scan"); s.classList.remove("spin"); void s.offsetWidth; s.classList.add("spin");
+    // nächstes Motiv nehmen, das nicht das aktuelle ist
+    const next = st.cands.find(c => !st.locked || iou(c.box, st.locked.box) < 0.3);
+    st.locked = next ? { ...next } : pickBest(st.cands); st.disp = null; resetCoach();
+  });
+  finder.addEventListener("click", e => {
+    const r = finder.getBoundingClientRect();
+    const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
+    const reg = visibleRegion(video, finder, st.cam?.digital || 1);
+    const hit = st.cands.map(c => ({ c, b: toView(c.box, reg) }))
+      .filter(o => o.b && px >= o.b.x && px <= o.b.x + o.b.w && py >= o.b.y && py <= o.b.y + o.b.h)
+      .sort((a, b) => area(a.b) - area(b.b))[0];
+    if (hit) { st.locked = { ...hit.c }; st.disp = null; resetCoach(); }
+  });
+  $("levelBtn").addEventListener("click", () => { st.showLevel = !st.showLevel; $("levelBtn").classList.toggle("off", !st.showLevel); });
+  $("thumb").addEventListener("click", () => { if (!st.shot) return; $("shot").src = st.shot.url; $("viewer").hidden = false; });
+  $("closeV").addEventListener("click", () => ($("viewer").hidden = true));
+  $("shareV").addEventListener("click", shareShot);
+}

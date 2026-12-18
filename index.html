@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Motivfinder</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Motivfinder">
+<meta name="theme-color" content="#000000">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <span class="ratio">3:4</span>
+    <span id="status" class="status"></span>
+    <button id="levelBtn" class="ico" aria-label="Wasserwaage an/aus">⦵</button>
+  </header>
+
+  <section id="finder" class="finder">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="overlay"></canvas>
+    <div id="flash" class="flash"></div>
+  </section>
+
+  <div class="zooms" id="zooms"></div>
+  <p id="hint" class="hint">Kamera wird gestartet …</p>
+
+  <footer class="controls">
+    <button id="thumb" class="thumb" aria-label="Letztes Foto"></button>
+    <button id="shutter" class="shutter" aria-label="Auslösen"><span></span></button>
+    <button id="scan" class="scan" aria-label="Neues Motiv suchen">✦</button>
+  </footer>
+
+  <div id="start" class="start">
+    <h1>Motiv<b>finder</b></h1>
+    <p>Richte die Kamera auf eine Szene. Die App erkennt live Motive, rahmt sie ein und sagt dir, wie du das Foto besser machst.</p>
+    <button id="startBtn" class="go">Kamera starten</button>
+    <p id="startErr" class="err"></p>
+  </div>
+
+  <div id="viewer" class="viewer" hidden>
+    <img id="shot" alt="Aufgenommenes Foto">
+    <div class="vbar">
+      <button id="closeV" class="vbtn">Zurück</button>
+      <button id="shareV" class="vbtn acc">In Fotos sichern</button>
+    </div>
+    <p class="vhint">Klappt das nicht: Bild gedrückt halten → „Zu Fotos hinzufügen“.</p>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
