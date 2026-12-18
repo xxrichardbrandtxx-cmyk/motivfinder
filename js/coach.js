@@ -6,7 +6,7 @@ export function resetCoach() { target = null; }
 
 // box: Motiv in Sucher-Koordinaten (0..1), tilt: Grad oder null, zoom: aktueller Zoom
 export function coach(sub, tilt, zoom) {
-  if (!sub) { target = null; return { msg: "Finde dein Motiv …", good: false, target: null }; }
+  if (!sub) { target = null; return { msg: "Kein klares Motiv hier – schwenk langsam weiter", good: false, target: null }; }
   const b = sub.box, cx = b.x + b.w / 2, cy = b.y + b.h / 2, area = b.w * b.h;
 
   // Zielpunkt auf einer Drittel-Linie, mit etwas Trägheit damit er nicht springt

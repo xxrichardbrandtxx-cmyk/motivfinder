@@ -1,10 +1,10 @@
 // Hauptlogik: Kamera, Erkennungs-Schleife, Motiv verfolgen, Tipps, Auslösen.
-import { startCamera, setZoom, visibleRegion } from "./camera.js?v=3";
-import { loadModel, detectObjects, saliency } from "./detect.js?v=3";
-import { requestMotion, startLevel } from "./level.js?v=3";
-import { coach, resetCoach } from "./coach.js?v=3";
-import { drawOverlay } from "./overlay.js?v=3";
-import { drawScreen } from "./screen.js?v=3";
+import { startCamera, setZoom, visibleRegion } from "./camera.js?v=4";
+import { loadModel, detectObjects, saliency } from "./detect.js?v=4";
+import { requestMotion, startLevel } from "./level.js?v=4";
+import { coach, resetCoach } from "./coach.js?v=4";
+import { drawOverlay } from "./overlay.js?v=4";
+import { drawScreen } from "./screen.js?v=4";
 
 {
   const $ = id => document.getElementById(id);
@@ -35,23 +35,37 @@ import { drawScreen } from "./screen.js?v=3";
 
   // ---------- Motiv wählen und verfolgen ----------
   function pickBest(cands) {
-    const objs = cands.filter(c => c.kind === "obj" && c.score > 0.55)
+    const objs = cands.filter(c => c.kind === "obj" && c.score > 0.62)
       .sort((a, b) => b.score * (0.5 + Math.sqrt(area(b.box))) - a.score * (0.5 + Math.sqrt(area(a.box))));
     return objs[0] || cands.find(c => c.kind === "sal") || null;
   }
 
+  // Gleiches Motiv? (überlappt, oder gleiche Art und Mitte nah beieinander)
+  const center = b => [b.x + b.w / 2, b.y + b.h / 2];
+  function same(a, b) {
+    if (iou(a.box, b.box) > 0.25) return true;
+    const [ax, ay] = center(a.box), [bx, by] = center(b.box);
+    return a.kind === b.kind && Math.hypot(ax - bx, ay - by) < 0.15;
+  }
+
+  let pending = null; // Kandidat, der sich erst bestätigen muss
   function track(cands) {
     st.cands = cands;
     const now = performance.now();
     if (st.locked) {
-      let best = null, bi = 0.15;
-      for (const c of cands) { const v = iou(c.box, st.locked.box) + (c.label === st.locked.label ? 0.1 : 0); if (v > bi) { bi = v; best = c; } }
-      if (best) { st.locked = { ...best }; st.lostAt = 0; return; }
+      const hit = cands.find(c => same(c, st.locked));
+      if (hit) { st.locked = { ...hit, manual: st.locked.manual }; st.lostAt = 0; return; }
       if (!st.lostAt) st.lostAt = now;
-      if (now - st.lostAt < 1500) return;
+      if (now - st.lostAt < (st.locked.manual ? 4000 : 2500)) return; // Motiv kurz weg? festhalten
+      st.locked = null; st.disp = null;
     }
-    st.locked = pickBest(cands); st.lostAt = 0;
-    if (st.locked) resetCoach();
+    // Neues Motiv erst nehmen, wenn es ~0,8 s stabil an derselben Stelle ist
+    const best = pickBest(cands);
+    if (!best) { pending = null; return; }
+    if (pending && same(best, pending.c)) {
+      pending.c = best;
+      if (now - pending.since > 800) { st.locked = { ...best }; pending = null; resetCoach(); }
+    } else pending = { c: best, since: now };
   }
 
   // Zwei getrennte Schleifen: Farberkennung läuft sofort, Objekterkennung sobald die KI bereit ist.
@@ -89,7 +103,7 @@ import { drawScreen } from "./screen.js?v=3";
       const vb = toView(st.locked.box, reg);
       if (vb) {
         st.disp = st.disp && st.disp.label === st.locked.label
-          ? { label: st.locked.label, box: lerp(st.disp.box, vb, 0.3) }
+          ? { label: st.locked.label, box: lerp(st.disp.box, vb, 0.15) }
           : { label: st.locked.label, box: vb };
         subject = st.disp;
       }
@@ -177,7 +191,7 @@ import { drawScreen } from "./screen.js?v=3";
     const s = $("scan"); s.classList.remove("spin"); void s.offsetWidth; s.classList.add("spin");
     // nächstes Motiv nehmen, das nicht das aktuelle ist
     const next = st.cands.find(c => !st.locked || iou(c.box, st.locked.box) < 0.3);
-    st.locked = next ? { ...next } : pickBest(st.cands); st.disp = null; resetCoach();
+    const n2 = next || pickBest(st.cands); st.locked = n2 ? { ...n2, manual: true } : null; st.disp = null; resetCoach();
   });
   finder.addEventListener("click", e => {
     const r = finder.getBoundingClientRect();
@@ -186,7 +200,7 @@ import { drawScreen } from "./screen.js?v=3";
     const hit = st.cands.map(c => ({ c, b: toView(c.box, reg) }))
       .filter(o => o.b && px >= o.b.x && px <= o.b.x + o.b.w && py >= o.b.y && py <= o.b.y + o.b.h)
       .sort((a, b) => area(a.b) - area(b.b))[0];
-    if (hit) { st.locked = { ...hit.c }; st.disp = null; resetCoach(); }
+    if (hit) { st.locked = { ...hit.c, manual: true }; st.disp = null; resetCoach(); }
   });
   $("levelBtn").addEventListener("click", () => { st.showLevel = !st.showLevel; $("levelBtn").classList.toggle("off", !st.showLevel); });
   $("thumb").addEventListener("click", () => { if (!st.shot) return; $("shot").src = st.shot.url; $("viewer").hidden = false; });

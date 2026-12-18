@@ -38,7 +38,7 @@ export async function loadModel(onStep = () => {}) {
 export async function detectObjects(video) {
   if (!model || !video.videoWidth) return [];
   const vw = video.videoWidth, vh = video.videoHeight;
-  const res = await model.detect(video, 6, 0.45);
+  const res = await model.detect(video, 6, 0.6);
   return res.map(r => {
     const [x, y, w, h] = r.bbox;
     return { kind: "obj", label: DE[r.class] || r.class, score: r.score, box: { x: x / vw, y: y / vh, w: w / vw, h: h / vh } };
@@ -47,6 +47,7 @@ export async function detectObjects(video) {
 
 // ---------- Saliency: findet farblich auffällige Stellen (Blüten, Schilder, Licht …) ----------
 const small = document.createElement("canvas");
+let acc = null; // gemittelte Saliency-Karte über mehrere Frames
 const sctx = small.getContext("2d", { willReadFrequently: true });
 
 function colorName(r, g, b) {
@@ -79,6 +80,8 @@ export function saliency(video) {
     const sat = Math.max(r, g, b) - Math.min(r, g, b);
     S[i] = Math.sqrt(0.4 * (L[i] - mL) ** 2 + (A[i] - mA) ** 2 + (B[i] - mB) ** 2) + 0.35 * sat;
   }
+  if (!acc || acc.length !== n) acc = Float32Array.from(S);
+  for (let i = 0; i < n; i++) { acc[i] = acc[i] * 0.7 + S[i] * 0.3; S[i] = acc[i]; }
   // Integralbild für schnelle Fenster-Summen
   const I = new Float32Array((W + 1) * (H + 1));
   for (let y = 1; y <= H; y++) {
@@ -99,12 +102,13 @@ export function saliency(video) {
       const out = sum(x - pw, y - ph, x + w + pw, y + h + ph);
       const ring = (out.s - inn.s) / Math.max(1, out.a - inn.a);
       const score = inn.s / inn.a - ring;
-      if (!best || score > best.score) best = { score, x, y, w, h };
+      if (!best || score > best.score) best = { score, ratio: (inn.s / inn.a) / Math.max(1, ring), x, y, w, h };
     }
   }
   // Schwelle relativ zur durchschnittlichen Auffälligkeit, damit es auch bei echten (weniger bunten) Szenen klappt
   let meanS = 0; for (let i = 0; i < n; i++) meanS += S[i]; meanS /= n;
-  if (!best || best.score < Math.max(4, meanS * 0.18)) return null;
+  // Nur melden, wenn die Stelle deutlich heraussticht (sonst gibt es hier kein echtes Motiv)
+  if (!best || best.ratio < 1.8 || best.score < Math.max(12, meanS * 0.6)) return null;
   let r = 0, g = 0, b = 0, c = 0;
   for (let y = best.y; y < best.y + best.h; y++) for (let x = best.x; x < best.x + best.w; x++) {
     const j = y * W + x, i = j * 4, wt = S[j] * S[j]; r += px[i] * wt; g += px[i + 1] * wt; b += px[i + 2] * wt; c += wt;
