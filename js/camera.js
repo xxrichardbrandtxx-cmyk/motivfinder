@@ -16,12 +16,11 @@ export async function setZoom(cam, video, z) {
   if (cam.native && z >= cam.native.min && z <= cam.native.max) {
     try {
       await cam.track.applyConstraints({ advanced: [{ zoom: z }] });
-      cam.digital = 1; video.style.transform = "";
+      cam.digital = 1;
       return;
     } catch { /* weiter mit Digitalzoom */ }
   }
-  cam.digital = z;
-  video.style.transform = z === 1 ? "" : `scale(${z})`;
+  cam.digital = z; // Digitalzoom: es wird nur ein kleinerer Ausschnitt gezeichnet
 }
 
 // Welcher Teil des Videobilds ist im Sucher sichtbar? (object-fit: cover + Digitalzoom)

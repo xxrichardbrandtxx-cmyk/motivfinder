@@ -1,9 +1,10 @@
 // Hauptlogik: Kamera, Erkennungs-Schleife, Motiv verfolgen, Tipps, Auslösen.
-import { startCamera, setZoom, visibleRegion } from "./camera.js";
-import { loadModel, detectObjects, saliency } from "./detect.js";
-import { requestMotion, startLevel } from "./level.js";
-import { coach, resetCoach } from "./coach.js";
-import { drawOverlay } from "./overlay.js";
+import { startCamera, setZoom, visibleRegion } from "./camera.js?v=3";
+import { loadModel, detectObjects, saliency } from "./detect.js?v=3";
+import { requestMotion, startLevel } from "./level.js?v=3";
+import { coach, resetCoach } from "./coach.js?v=3";
+import { drawOverlay } from "./overlay.js?v=3";
+import { drawScreen } from "./screen.js?v=3";
 
 {
   const $ = id => document.getElementById(id);
@@ -82,6 +83,7 @@ import { drawOverlay } from "./overlay.js";
   // ---------- Zeichnen + Tipps ----------
   function frame() {
     const reg = visibleRegion(video, finder, st.cam?.digital || 1);
+    drawScreen($("screen"), video, reg);
     let subject = null;
     if (st.locked) {
       const vb = toView(st.locked.box, reg);

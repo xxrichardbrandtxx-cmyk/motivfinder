@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#000000">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="css/app.css?v=2">
+<link rel="stylesheet" href="css/app.css?v=3">
 </head>
 <body>
 <div id="app">
@@ -23,6 +23,7 @@
 
   <section id="finder" class="finder">
     <video id="video" playsinline muted autoplay></video>
+    <canvas id="screen"></canvas>
     <canvas id="overlay"></canvas>
     <div id="flash" class="flash"></div>
     <div class="zooms" id="zooms"></div>
@@ -55,6 +56,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
-<script type="module" src="js/main.js?v=2"></script>
+<script type="module" src="js/main.js?v=3"></script>
 </body>
 </html>
