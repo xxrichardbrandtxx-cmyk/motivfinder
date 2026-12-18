@@ -1,15 +1,18 @@
 // Hauptlogik: Kamera, Erkennungs-Schleife, Motiv verfolgen, Tipps, Auslösen.
-import { startCamera, setZoom, visibleRegion } from "./camera.js?v=4";
-import { loadModel, detectObjects, saliency } from "./detect.js?v=4";
-import { requestMotion, startLevel } from "./level.js?v=4";
-import { coach, resetCoach } from "./coach.js?v=4";
-import { drawOverlay } from "./overlay.js?v=4";
-import { drawScreen } from "./screen.js?v=4";
+import { startCamera, setZoom, visibleRegion } from "./camera.js?v=5";
+import { loadModel, detectObjects, saliency } from "./detect.js?v=5";
+import { requestMotion, startLevel } from "./level.js?v=5";
+import { coach, resetCoach } from "./coach.js?v=5";
+import { drawOverlay } from "./overlay.js?v=5";
+import { drawScreen } from "./screen.js?v=5";
+import { createAutoZoom } from "./autozoom.js?v=5";
 
 {
   const $ = id => document.getElementById(id);
   const video = $("video"), finder = $("finder"), canvas = $("overlay");
   const ZOOMS = [1, 2, 4];
+  const az = createAutoZoom();
+  const regNow = () => visibleRegion(video, finder, st.cam?.digital || 1, az.pan);
 
   const st = {
     cam: null, zoom: 1, tilt: null, showLevel: true,
@@ -96,7 +99,9 @@ import { drawScreen } from "./screen.js?v=4";
 
   // ---------- Zeichnen + Tipps ----------
   function frame() {
-    const reg = visibleRegion(video, finder, st.cam?.digital || 1);
+    const now0 = performance.now();
+    if (st.cam) az.step(st.cam, st.locked?.box, st.tip?.target, visibleRegion(video, finder, 1), now0);
+    const reg = regNow();
     drawScreen($("screen"), video, reg);
     let subject = null;
     if (st.locked) {
@@ -112,7 +117,13 @@ import { drawScreen } from "./screen.js?v=4";
     const others = st.cands.filter(c => c !== st.locked && !(st.locked && iou(c.box, st.locked.box) > 0.5))
       .map(c => ({ label: c.label, box: toView(c.box, reg) })).filter(c => c.box).slice(0, 3);
 
-    st.tip = coach(subject, st.showLevel ? st.tilt : null, st.zoom);
+    st.tip = coach(subject, st.showLevel ? st.tilt : null, az.on ? 99 : st.zoom);
+    const ab = $("autoBtn");
+    if (ab) {
+      ab.hidden = !st.locked && !az.on;
+      ab.textContent = az.on ? `Auto ${st.cam.digital.toFixed(1)}x ✕` : "Auto-Zoom";
+      ab.setAttribute("aria-pressed", String(az.on));
+    }
     drawOverlay(canvas, { subject, others, tip: st.tip, tilt: st.tilt, showLevel: st.showLevel });
     st.others = others;
 
@@ -132,16 +143,30 @@ import { drawScreen } from "./screen.js?v=4";
     $("zooms").innerHTML = "";
     for (const z of ZOOMS) {
       const b = document.createElement("button");
-      b.textContent = z + "x"; b.setAttribute("aria-pressed", String(z === st.zoom));
-      b.addEventListener("click", async () => { st.zoom = z; await setZoom(st.cam, video, z); drawZooms(); });
+      b.textContent = z + "x"; b.setAttribute("aria-pressed", String(!az.on && z === st.zoom));
+      b.addEventListener("click", async () => { az.reset(st.cam); st.zoom = z; await setZoom(st.cam, video, z); drawZooms(); });
       $("zooms").appendChild(b);
     }
+    const a = document.createElement("button");
+    a.id = "autoBtn"; a.className = "auto"; a.hidden = true; a.textContent = "Auto-Zoom";
+    a.addEventListener("click", toggleAuto);
+    $("zooms").appendChild(a);
+  }
+
+  async function toggleAuto() {
+    const now = performance.now();
+    if (az.on) { az.stop(st.cam, now); st.zoom = 1; drawZooms(); return; }
+    if (!st.locked) return;
+    if (st.zoom !== 1) { st.zoom = 1; await setZoom(st.cam, video, 1); } // echten Kamera-Zoom zurücksetzen
+    az.start(st.cam, st.locked.box, visibleRegion(video, finder, 1), now);
+    st.locked.manual = true; // Motiv beim Auto-Zoom länger festhalten
+    resetCoach(); drawZooms();
   }
 
   // ---------- Auslösen ----------
   function capture() {
     if (!video.videoWidth) return;
-    const reg = visibleRegion(video, finder, st.cam.digital);
+    const reg = regNow();
     const sx = reg.x * reg.vw, sy = reg.y * reg.vh, sw = reg.w * reg.vw, sh = reg.h * reg.vh;
     const c = document.createElement("canvas");
     c.width = Math.round(sw); c.height = Math.round(sh);
@@ -196,7 +221,7 @@ import { drawScreen } from "./screen.js?v=4";
   finder.addEventListener("click", e => {
     const r = finder.getBoundingClientRect();
     const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
-    const reg = visibleRegion(video, finder, st.cam?.digital || 1);
+    const reg = regNow();
     const hit = st.cands.map(c => ({ c, b: toView(c.box, reg) }))
       .filter(o => o.b && px >= o.b.x && px <= o.b.x + o.b.w && py >= o.b.y && py <= o.b.y + o.b.h)
       .sort((a, b) => area(a.b) - area(b.b))[0];

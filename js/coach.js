@@ -23,7 +23,7 @@ export function coach(sub, tilt, zoom) {
     if (b.y < 0.01) return out(`${sub.label} wird angeschnitten – neig die Kamera nach oben`);
     if (b.y + b.h > 0.99) return out(`${sub.label} wird angeschnitten – neig die Kamera nach unten`);
   }
-  if (area < 0.035) return out(zoom < 4 ? `Zu klein – tippe auf ${zoom * 2}x oder geh näher ran` : "Geh näher an das Motiv ran");
+  if (area < 0.035) return out(zoom < 4 ? "Zu klein – tippe auf Auto-Zoom oder geh näher ran" : "Geh näher an das Motiv ran");
   if (area > 0.6) return out("Geh einen Schritt zurück");
 
   const dx = t[0] - cx, dy = t[1] - cy;

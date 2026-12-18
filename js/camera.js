@@ -24,10 +24,11 @@ export async function setZoom(cam, video, z) {
 }
 
 // Welcher Teil des Videobilds ist im Sucher sichtbar? (object-fit: cover + Digitalzoom)
-export function visibleRegion(video, el, digital) {
+export function visibleRegion(video, el, digital, pan = { x: 0.5, y: 0.5 }) {
   const vw = video.videoWidth || 1, vh = video.videoHeight || 1;
   const cw = el.clientWidth, ch = el.clientHeight;
   const s = Math.max(cw / vw, ch / vh) * digital;
   const w = cw / (vw * s), h = ch / (vh * s);
-  return { x: (1 - w) / 2, y: (1 - h) / 2, w, h, vw, vh, cw, ch };
+  const cl = (v, m) => Math.min(Math.max(v, 0), Math.max(0, m));
+  return { x: cl(pan.x - w / 2, 1 - w), y: cl(pan.y - h / 2, 1 - h), w, h, vw, vh, cw, ch };
 }
