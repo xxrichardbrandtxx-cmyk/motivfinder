@@ -1,11 +1,11 @@
 // Hauptlogik: Kamera, Erkennungs-Schleife, Motiv verfolgen, Tipps, Auslösen.
-import { startCamera, setZoom, visibleRegion } from "./camera.js?v=5";
-import { loadModel, detectObjects, saliency } from "./detect.js?v=5";
-import { requestMotion, startLevel } from "./level.js?v=5";
-import { coach, resetCoach } from "./coach.js?v=5";
-import { drawOverlay } from "./overlay.js?v=5";
-import { drawScreen } from "./screen.js?v=5";
-import { createAutoZoom } from "./autozoom.js?v=5";
+import { startCamera, setZoom, visibleRegion } from "./camera.js?v=6";
+import { loadModel, detectObjects, saliency } from "./detect.js?v=6";
+import { requestMotion, startLevel } from "./level.js?v=6";
+import { coach, resetCoach } from "./coach.js?v=6";
+import { drawOverlay } from "./overlay.js?v=6";
+import { drawScreen } from "./screen.js?v=6";
+import { createAutoZoom } from "./autozoom.js?v=6";
 
 {
   const $ = id => document.getElementById(id);
@@ -52,11 +52,12 @@ import { createAutoZoom } from "./autozoom.js?v=5";
   }
 
   let pending = null; // Kandidat, der sich erst bestätigen muss
-  function track(cands) {
+  function track(cands, localSal) {
     st.cands = cands;
     const now = performance.now();
     if (st.locked) {
-      const hit = cands.find(c => same(c, st.locked));
+      // Farb-Motive werden gezielt in ihrer Umgebung verfolgt, Objekte über die Überlappung
+      const hit = st.locked.kind === "sal" ? localSal : cands.find(c => same(c, st.locked));
       if (hit) { st.locked = { ...hit, manual: st.locked.manual }; st.lostAt = 0; return; }
       if (!st.lostAt) st.lostAt = now;
       if (now - st.lostAt < (st.locked.manual ? 4000 : 2500)) return; // Motiv kurz weg? festhalten
@@ -76,7 +77,12 @@ import { createAutoZoom } from "./autozoom.js?v=5";
   const live = () => video.readyState >= 2 && $("viewer").hidden;
   async function salLoop() {
     for (;;) {
-      if (live()) { try { sal = saliency(video); } catch { sal = null; } track(sal ? [...objs, sal] : objs); }
+      if (live()) {
+        let r = { global: null, local: null };
+        try { r = saliency(video, st.locked?.kind === "sal" ? st.locked : null); } catch { /* weiter */ }
+        sal = r.global;
+        track(sal ? [...objs, sal] : objs, r.local);
+      }
       await sleep(150);
     }
   }
@@ -118,6 +124,13 @@ import { createAutoZoom } from "./autozoom.js?v=5";
       .map(c => ({ label: c.label, box: toView(c.box, reg) })).filter(c => c.box).slice(0, 3);
 
     st.tip = coach(subject, st.showLevel ? st.tilt : null, az.on ? 99 : st.zoom);
+    // Motiv ist festgelegt, aber gerade außerhalb des Ausschnitts (z. B. nach dem Zoomen): Richtung sagen
+    if (st.locked && !subject) {
+      const b = st.locked.box, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+      const dx = cx - (reg.x + reg.w / 2), dy = cy - (reg.y + reg.h / 2);
+      const dir = Math.abs(dx) / reg.w >= Math.abs(dy) / reg.h ? (dx > 0 ? "nach rechts" : "nach links") : (dy > 0 ? "nach unten" : "nach oben");
+      st.tip = { msg: `${st.locked.label} ist außerhalb – schwenk ${dir} oder tippe auf Auto-Zoom`, good: false, target: null };
+    }
     const ab = $("autoBtn");
     if (ab) {
       ab.hidden = !st.locked && !az.on;

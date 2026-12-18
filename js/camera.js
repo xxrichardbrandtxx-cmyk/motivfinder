@@ -8,7 +8,10 @@ export async function startCamera(video) {
   await video.play();
   const track = stream.getVideoTracks()[0];
   const caps = track.getCapabilities ? track.getCapabilities() : {};
-  return { track, native: caps.zoom ? { min: caps.zoom.min, max: caps.zoom.max } : null, digital: 1 };
+  // Bewusst nur Digitalzoom: so bleibt das Bild, in dem die Motive gesucht werden, beim Zoomen gleich
+  // und das Motiv geht nicht verloren. (caps.zoom wird absichtlich nicht genutzt.)
+  void caps;
+  return { track, native: null, digital: 1 };
 }
 
 // Nutzt den echten Kamera-Zoom, wenn das Gerät ihn anbietet, sonst Digitalzoom.

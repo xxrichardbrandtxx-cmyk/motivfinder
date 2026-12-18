@@ -1,4 +1,4 @@
-// Zeichnet Raster, Wasserwaage, Motivrahmen, Beschriftung und Zielpunkt.
+// Zeichnet Raster, Wasserwaage, Motivrahmen und Beschriftung.
 const ACC = "#ffd60a", OK = "#34d399";
 
 function rr(ctx, x, y, w, h, r) {
@@ -49,16 +49,6 @@ export function drawOverlay(canvas, s) {
   const sub = s.subject;
   if (!sub) return;
   const b = sub.box, col = s.tip?.good ? OK : ACC;
-  const cx = (b.x + b.w / 2) * W, cy = (b.y + b.h / 2) * H;
-
-  // Zielpunkt + gestrichelte Linie dorthin
-  if (s.tip?.target && !s.tip.good) {
-    const tx = s.tip.target.x * W, ty = s.tip.target.y * H;
-    ctx.strokeStyle = ACC; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
-    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([]);
-    ctx.beginPath(); ctx.arc(tx, ty, 9, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(tx - 14, ty); ctx.lineTo(tx + 14, ty); ctx.moveTo(tx, ty - 14); ctx.lineTo(tx, ty + 14); ctx.stroke();
-  }
 
   ctx.strokeStyle = col; ctx.lineWidth = 3;
   rr(ctx, b.x * W, b.y * H, b.w * W, b.h * H, Math.min(b.w * W, b.h * H) * 0.1);

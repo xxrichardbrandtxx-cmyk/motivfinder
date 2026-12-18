@@ -60,8 +60,8 @@ function colorName(r, g, b) {
   return names.find(n => h < n[0])[1] + " Detail";
 }
 
-export function saliency(video) {
-  if (!video.videoWidth) return null;
+export function saliency(video, near = null) {
+  if (!video.videoWidth) return { global: null, local: null };
   const portrait = video.videoHeight > video.videoWidth;
   const W = portrait ? 48 : 64, H = portrait ? 64 : 48;
   small.width = W; small.height = H;
@@ -92,29 +92,60 @@ export function saliency(video) {
     x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W, x1); y1 = Math.min(H, y1);
     return { s: I[y1 * (W + 1) + x1] - I[y0 * (W + 1) + x1] - I[y1 * (W + 1) + x0] + I[y0 * (W + 1) + x0], a: Math.max(1, (x1 - x0) * (y1 - y0)) };
   };
-  let best = null;
   const m = Math.min(W, H);
+  const winScore = (x, y, w, h) => {
+    const inn = sum(x, y, x + w, y + h);
+    const pw = Math.round(w * 0.35), ph = Math.round(h * 0.35);
+    const out = sum(x - pw, y - ph, x + w + pw, y + h + ph);
+    const ring = (out.s - inn.s) / Math.max(1, out.a - inn.a);
+    return { score: inn.s / inn.a - ring, ratio: (inn.s / inn.a) / Math.max(1, ring) };
+  };
+  const colorOf = (x, y, w, h) => {
+    let r = 0, g = 0, b = 0, c = 0;
+    for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) {
+      const j = yy * W + xx, i = j * 4, wt = S[j] * S[j] + 1e-3; r += px[i] * wt; g += px[i + 1] * wt; b += px[i + 2] * wt; c += wt;
+    }
+    return [r / c, g / c, b / c];
+  };
+  const make = (bw, score) => {
+    const rgb = colorOf(bw.x, bw.y, bw.w, bw.h);
+    return { kind: "sal", label: colorName(...rgb), rgb, score: Math.min(1, score / 80), box: { x: bw.x / W, y: bw.y / H, w: bw.w / W, h: bw.h / H } };
+  };
+  let meanS = 0; for (let i = 0; i < n; i++) meanS += S[i]; meanS /= n;
+
+  // 1) Verfolgen: in der Nähe des festgelegten Motivs mit ähnlicher Größe und Farbe suchen
+  let local = null;
+  if (near) {
+    const nw = near.box.w * W, nh = near.box.h * H, ncx = (near.box.x + near.box.w / 2) * W, ncy = (near.box.y + near.box.h / 2) * H;
+    let bestL = null;
+    for (const f of [0.85, 1, 1.18]) {
+      const w = Math.max(3, Math.round(nw * f)), h = Math.max(3, Math.round(nh * f));
+      const rx = Math.max(2, Math.round(W * 0.14)), ry = Math.max(2, Math.round(H * 0.14));
+      for (let y = Math.round(ncy - h / 2 - ry); y <= ncy - h / 2 + ry; y++) for (let x = Math.round(ncx - w / 2 - rx); x <= ncx - w / 2 + rx; x++) {
+        if (x < 0 || y < 0 || x + w > W || y + h > H) continue;
+        const ws = winScore(x, y, w, h);
+        const dist = Math.hypot(x + w / 2 - ncx, y + h / 2 - ncy) / m; // bevorzugt kleine Bewegungen
+        const sc = ws.score * (1 - dist * 1.5);
+        if (!bestL || sc > bestL.sc) bestL = { sc, ...ws, x, y, w, h };
+      }
+    }
+    if (bestL && bestL.ratio > 1.25 && bestL.score > meanS * 0.25) {
+      const cand = make(bestL, bestL.score);
+      const cd = Math.hypot(cand.rgb[0] - near.rgb[0], cand.rgb[1] - near.rgb[1], cand.rgb[2] - near.rgb[2]);
+      if (cd < 90) { cand.label = near.label; local = cand; } // gleiche Farbe -> gleiches Motiv, Name bleibt
+    }
+  }
+
+  // 2) Neues Motiv im ganzen Bild suchen
+  let best = null;
   for (const f of [0.22, 0.32, 0.45]) for (const k of [0.8, 1.25]) {
     const w = Math.round(f * m * k), h = Math.round(f * m / k);
     for (let y = 0; y + h <= H; y += 2) for (let x = 0; x + w <= W; x += 2) {
-      const inn = sum(x, y, x + w, y + h);
-      const pw = Math.round(w * 0.35), ph = Math.round(h * 0.35);
-      const out = sum(x - pw, y - ph, x + w + pw, y + h + ph);
-      const ring = (out.s - inn.s) / Math.max(1, out.a - inn.a);
-      const score = inn.s / inn.a - ring;
-      if (!best || score > best.score) best = { score, ratio: (inn.s / inn.a) / Math.max(1, ring), x, y, w, h };
+      const ws = winScore(x, y, w, h);
+      if (!best || ws.score > best.score) best = { ...ws, x, y, w, h };
     }
   }
-  // Schwelle relativ zur durchschnittlichen Auffälligkeit, damit es auch bei echten (weniger bunten) Szenen klappt
-  let meanS = 0; for (let i = 0; i < n; i++) meanS += S[i]; meanS /= n;
   // Nur melden, wenn die Stelle deutlich heraussticht (sonst gibt es hier kein echtes Motiv)
-  if (!best || best.ratio < 1.8 || best.score < Math.max(12, meanS * 0.6)) return null;
-  let r = 0, g = 0, b = 0, c = 0;
-  for (let y = best.y; y < best.y + best.h; y++) for (let x = best.x; x < best.x + best.w; x++) {
-    const j = y * W + x, i = j * 4, wt = S[j] * S[j]; r += px[i] * wt; g += px[i + 1] * wt; b += px[i + 2] * wt; c += wt;
-  }
-  return {
-    kind: "sal", label: colorName(r / c, g / c, b / c), score: Math.min(1, best.score / 80),
-    box: { x: best.x / W, y: best.y / H, w: best.w / W, h: best.h / H },
-  };
+  const global = best && best.ratio >= 1.8 && best.score >= Math.max(12, meanS * 0.6) ? make(best, best.score) : null;
+  return { global, local };
 }
