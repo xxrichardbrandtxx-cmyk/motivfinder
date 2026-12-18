@@ -15,7 +15,7 @@ import { drawOverlay } from "./overlay.js";
     cands: [], locked: null, lostAt: 0, disp: null, tip: null, lastHint: 0, shot: null,
   };
 
-  const status = t => ($("status").textContent = t);
+  const status = t => { $("status").textContent = t; $("aiState").textContent = t; };
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const area = b => b.w * b.h;
   function iou(a, b) {
@@ -53,15 +53,29 @@ import { drawOverlay } from "./overlay.js";
     if (st.locked) resetCoach();
   }
 
-  async function detectLoop() {
+  // Zwei getrennte Schleifen: Farberkennung läuft sofort, Objekterkennung sobald die KI bereit ist.
+  let objs = [], sal = null, modelReady = false;
+  const live = () => video.readyState >= 2 && $("viewer").hidden;
+  async function salLoop() {
     for (;;) {
-      if (video.readyState >= 2 && $("viewer").hidden) {
-        let objs = [];
-        try { objs = await detectObjects(video); } catch { /* Modell noch nicht bereit */ }
-        const sal = saliency(video);
-        track(sal ? [...objs, sal] : objs);
-      }
-      await sleep(120);
+      if (live()) { try { sal = saliency(video); } catch { sal = null; } track(sal ? [...objs, sal] : objs); }
+      await sleep(150);
+    }
+  }
+  async function objLoop() {
+    for (;;) {
+      if (modelReady && live()) { try { objs = await detectObjects(video); } catch { objs = []; } }
+      await sleep(modelReady ? 100 : 500);
+    }
+  }
+  async function bootModel() {
+    try {
+      const be = await loadModel(t => status(t));
+      modelReady = true;
+      status(be === "cpu" ? "KI bereit (langsamer Modus)" : "KI bereit");
+      setTimeout(() => status(""), 2500);
+    } catch (e) {
+      status("Nur Farb-Erkennung: " + (e?.message || "KI-Fehler"));
     }
   }
 
@@ -151,11 +165,9 @@ import { drawOverlay } from "./overlay.js";
     if (motionOk) startLevel(a => (st.tilt = a)); else $("levelBtn").classList.add("off");
     drawZooms();
     requestAnimationFrame(frame);
-    detectLoop();
-    status("KI lädt …");
-    try { await loadModel(); status("KI bereit"); setTimeout(() => status(""), 2000); }
-    catch { status("Nur Farb-Erkennung"); }
+    salLoop(); objLoop();
   }
+  bootModel(); // KI schon laden, während der Startbildschirm zu sehen ist
 
   $("startBtn").addEventListener("click", start);
   $("shutter").addEventListener("click", capture);

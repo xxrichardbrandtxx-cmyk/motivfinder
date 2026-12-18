@@ -13,10 +13,26 @@ const DE = {
 };
 
 let model = null;
-export async function loadModel() {
-  if (!self.cocoSsd) throw new Error("KI-Bibliothek nicht geladen");
-  model = await self.cocoSsd.load({ base: "lite_mobilenet_v2" });
-  return model;
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(what + " dauert zu lange")), ms))]);
+
+// Lädt das Modell. Fällt auf die CPU zurück, wenn WebGL auf dem Gerät streikt.
+export async function loadModel(onStep = () => {}) {
+  if (!self.tf || !self.cocoSsd) throw new Error("KI-Bibliothek nicht geladen (Internet?)");
+  for (const backend of ["webgl", "cpu"]) {
+    try {
+      onStep(`KI startet (${backend}) …`);
+      await self.tf.setBackend(backend); await self.tf.ready();
+      onStep("KI-Modell wird geladen …");
+      const m = await withTimeout(self.cocoSsd.load({ base: "lite_mobilenet_v2" }), 30000, "Modell laden");
+      onStep("KI wärmt auf …");
+      const c = document.createElement("canvas"); c.width = c.height = 64;
+      await withTimeout(m.detect(c), 20000, "Aufwärmen");
+      model = m;
+      return backend;
+    } catch (e) {
+      if (backend === "cpu") throw e;
+    }
+  }
 }
 
 export async function detectObjects(video) {
@@ -86,10 +102,12 @@ export function saliency(video) {
       if (!best || score > best.score) best = { score, x, y, w, h };
     }
   }
-  if (!best || best.score < 18) return null;
+  // Schwelle relativ zur durchschnittlichen Auffälligkeit, damit es auch bei echten (weniger bunten) Szenen klappt
+  let meanS = 0; for (let i = 0; i < n; i++) meanS += S[i]; meanS /= n;
+  if (!best || best.score < Math.max(4, meanS * 0.18)) return null;
   let r = 0, g = 0, b = 0, c = 0;
   for (let y = best.y; y < best.y + best.h; y++) for (let x = best.x; x < best.x + best.w; x++) {
-    const i = (y * W + x) * 4; r += px[i]; g += px[i + 1]; b += px[i + 2]; c++;
+    const j = y * W + x, i = j * 4, wt = S[j] * S[j]; r += px[i] * wt; g += px[i + 1] * wt; b += px[i + 2] * wt; c += wt;
   }
   return {
     kind: "sal", label: colorName(r / c, g / c, b / c), score: Math.min(1, best.score / 80),

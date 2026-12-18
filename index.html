@@ -11,12 +11,12 @@
 <meta name="theme-color" content="#000000">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/app.css?v=2">
 </head>
 <body>
 <div id="app">
   <header class="top">
-    <span class="ratio">3:4</span>
+    <span class="brand">Motiv<b>finder</b></span>
     <span id="status" class="status"></span>
     <button id="levelBtn" class="ico" aria-label="Wasserwaage an/aus">⦵</button>
   </header>
@@ -25,9 +25,8 @@
     <video id="video" playsinline muted autoplay></video>
     <canvas id="overlay"></canvas>
     <div id="flash" class="flash"></div>
+    <div class="zooms" id="zooms"></div>
   </section>
-
-  <div class="zooms" id="zooms"></div>
   <p id="hint" class="hint">Kamera wird gestartet …</p>
 
   <footer class="controls">
@@ -40,6 +39,7 @@
     <h1>Motiv<b>finder</b></h1>
     <p>Richte die Kamera auf eine Szene. Die App erkennt live Motive, rahmt sie ein und sagt dir, wie du das Foto besser machst.</p>
     <button id="startBtn" class="go">Kamera starten</button>
+    <p id="aiState" class="ai"></p>
     <p id="startErr" class="err"></p>
   </div>
 
@@ -55,6 +55,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=2"></script>
 </body>
 </html>
